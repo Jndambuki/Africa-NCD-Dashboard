@@ -43,7 +43,7 @@ fmt_num <- function(x) format(round(x), big.mark = ",", scientific = FALSE)
 # Links shown in the header (replace with your own)
 link_github   <- "https://github.com/Jndambuki"
 link_linkedin <- "https://www.linkedin.com/in/jane-ndambuki"
-link_source   <- "[ADD GITHUB REPOSITORY LINK]"
+link_source   <- "https://github.com/Jndambuki/Africa-NCD-Dashboard"
 
 # ---- Header -------------------------------------------------------------------
 header <- dashboardHeader(
