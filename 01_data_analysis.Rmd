@@ -1,0 +1,345 @@
+---
+title: "Burden of Non-Communicable Diseases in Africa, 1990-2019"
+author: "Jane Ndinda Ndambuki"
+date: "`r format(Sys.Date(), '%18 %04 %2025')`"
+output:
+  pdf_document:
+    toc: true
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    theme: flatly
+    code_folding: show
+subtitle: Data loading, cleaning and exploratory data analysis
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 9, fig.height = 5, dpi = 110)
+```
+
+# Introduction
+
+Non-communicable diseases (NCDs) such as heart disease, cancer, diabetes and chronic respiratory disease are a growing share of ill health in Africa, which has long been dominated by infectious disease. This analysis explores how the NCD burden has changed across African countries from 1990 to 2019.
+
+The burden is measured in **disability-adjusted life years (DALYs)**. One DALY is one year of healthy life lost, through early death or through living with illness or disability.
+
+**Questions:**
+
+1. How has the total NCD burden in Africa changed since 1990, and which disease groups drive it?
+2. How does the mix of NCDs differ between African countries?
+3. What does Kenya's NCD profile look like, compared with Sub-Saharan Africa and the world?
+4. Which disease groups have grown fastest?
+
+**Data:** Institute for Health Metrics and Evaluation (IHME), *Global Burden of Disease Study 2019*, downloaded from Our World in Data ("Disease burden from non-communicable diseases"). Country boundaries come from Natural Earth.
+
+This file also produces the cleaned datasets used by the Shiny dashboard (`app.R`).
+
+# Setup
+
+```{r packages}
+pkgs <- c("dplyr", "tidyr", "ggplot2", "scales", "forcats", "sf",
+          "rnaturalearthdata", "knitr")
+missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing)) install.packages(missing)
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(scales)
+library(forcats)
+library(sf)
+library(knitr)
+
+theme_set(theme_minimal(base_size = 12) +
+            theme(plot.title = element_text(face = "bold"),
+                  panel.grid.minor = element_blank()))
+```
+
+# Data loading
+
+```{r load}
+raw <- read.csv("data/disease-burden-from-ncds.csv", check.names = FALSE)
+dim(raw)
+```
+
+The file has `r nrow(raw)` rows and `r ncol(raw)` columns. The first three columns identify the place and year; the rest hold DALYs for each NCD group. The column names are long:
+
+```{r colnames}
+names(raw)[4:5]
+```
+
+We shorten them to the disease name alone.
+
+```{r rename}
+names(raw) <- sub("^DALYs \\(Disability-Adjusted Life Years\\) - (.*) - Sex:.*$",
+                  "\\1", names(raw))
+raw <- raw |> rename(entity = Entity, code = Code, year = Year)
+disease_cols <- names(raw)[-(1:3)]
+disease_cols
+```
+
+# Data quality checks
+
+## Structure and types
+
+```{r structure}
+str(raw[, 1:5])
+```
+
+## Missing values
+
+```{r missing}
+missing_tbl <- data.frame(
+  column  = names(raw),
+  missing = colSums(is.na(raw) | raw == "")
+)
+kable(missing_tbl, row.names = FALSE)
+```
+
+The only blanks are in `code`. These rows are regional aggregates rather than countries:
+
+```{r aggregates}
+raw |> filter(code == "" | is.na(code)) |> distinct(entity) |> pull(entity)
+```
+
+## Duplicates and coverage
+
+```{r duplicates}
+n_dup <- raw |> count(entity, year) |> filter(n > 1) |> nrow()
+years_per_entity <- raw |> count(entity) |> count(n, name = "entities")
+```
+
+There are **`r n_dup`** duplicated entity-year rows. Years run from `r min(raw$year)` to `r max(raw$year)`, and the number of years per entity is:
+
+```{r coverage}
+kable(years_per_entity, col.names = c("Years of data", "Entities"))
+```
+
+## Value ranges
+
+```{r ranges}
+raw |>
+  pivot_longer(all_of(disease_cols), names_to = "disease", values_to = "dalys") |>
+  group_by(disease) |>
+  summarise(min = min(dalys), median = median(dalys), max = max(dalys),
+            negatives = sum(dalys < 0)) |>
+  mutate(across(min:max, ~ comma(round(.x)))) |>
+  kable()
+```
+
+No values are negative. The very large maxima belong to aggregates such as "World", so country-level and regional rows must be kept apart.
+
+# Data cleaning and reshaping
+
+## Long format and burden shares
+
+The data is reshaped to one row per place, year and disease. For each place and year we also compute each disease's **share of the total NCD burden**. Totals grow with population, so shares are the fairer way to compare countries.
+
+```{r reshape}
+long <- raw |>
+  pivot_longer(all_of(disease_cols), names_to = "disease", values_to = "dalys") |>
+  group_by(entity, year) |>
+  mutate(total_ncd = sum(dalys),
+         share     = 100 * dalys / total_ncd) |>
+  ungroup() |>
+  rename(country = entity)
+```
+
+## African countries
+
+Country boundaries from Natural Earth are matched to the data by ISO3 code.
+
+```{r africa}
+africa <- rnaturalearthdata::countries50 |>
+  st_as_sf() |>
+  filter(continent == "Africa") |>
+  mutate(code = ifelse(iso_a3 == "-99", adm0_a3, iso_a3)) |>
+  select(name = name_long, code) |>
+  st_make_valid() |>
+  st_transform(4326)
+
+african_codes <- intersect(africa$code, long$code)
+no_data <- africa$name[!africa$code %in% african_codes]
+```
+
+`r length(african_codes)` of `r nrow(africa)` African countries have data. Missing: `r paste(no_data, collapse = ", ")`, which are not separately estimated in GBD.
+
+```{r split}
+ncd <- long |> filter(code %in% african_codes)
+benchmarks <- long |>
+  filter(country %in% c("Sub-Saharan Africa (WB)", "African Region (WHO)", "World"))
+
+# Africa total = sum over African countries
+africa_total <- ncd |>
+  group_by(year, disease) |>
+  summarise(dalys = sum(dalys), .groups = "drop")
+```
+
+## Save cleaned data for the dashboard
+
+```{r save}
+saveRDS(africa, "data/africa.rds")
+saveRDS(ncd, "data/ncd.rds")
+saveRDS(benchmarks, "data/benchmarks.rds")
+```
+
+# Exploratory data analysis
+
+## Q1. How has Africa's total NCD burden changed?
+
+```{r q1}
+tot <- africa_total |> group_by(year) |> summarise(dalys = sum(dalys))
+t90 <- tot$dalys[tot$year == 1990]; t19 <- tot$dalys[tot$year == 2019]
+
+africa_total |>
+  mutate(disease = fct_reorder(disease, dalys, .fun = last)) |>
+  ggplot(aes(year, dalys / 1e6, fill = disease)) +
+  geom_area(colour = "white", linewidth = 0.2) +
+  scale_fill_brewer(palette = "Paired") +
+  labs(title = "Total NCD burden across African countries",
+       x = NULL, y = "DALYs (millions)", fill = NULL)
+```
+
+Across the `r length(african_codes)` countries, NCD DALYs rose from **`r round(t90/1e6, 1)` million** in 1990 to **`r round(t19/1e6, 1)` million** in 2019, an increase of **`r round(100*(t19/t90-1))`%**. Much of this reflects population growth and ageing; the data has no population figures, so rates per person cannot be computed here.
+
+```{r q1-table}
+africa_total |>
+  filter(year %in% c(1990, 2019)) |>
+  pivot_wider(names_from = year, values_from = dalys, names_prefix = "y") |>
+  mutate(share_2019 = 100 * y2019 / sum(y2019),
+         change     = 100 * (y2019 / y1990 - 1)) |>
+  arrange(desc(y2019)) |>
+  transmute(Disease = disease,
+            `DALYs 2019 (millions)` = round(y2019 / 1e6, 2),
+            `Share 2019 (%)` = round(share_2019, 1),
+            `Change since 1990 (%)` = round(change)) |>
+  kable()
+```
+
+## Q2. How does the NCD mix differ between countries?
+
+```{r q2, fig.height=6}
+ncd |>
+  filter(year == 2019) |>
+  mutate(disease = fct_reorder(disease, share)) |>
+  ggplot(aes(share, disease)) +
+  geom_boxplot(fill = "#9ecae1", outlier.colour = "#d7301f") +
+  labs(title = "Share of each country's NCD burden, 2019",
+       subtitle = "Each box summarises the African countries",
+       x = "Share of NCD DALYs (%)", y = NULL)
+```
+
+```{r q2-map, fig.height=6.5}
+cvd19 <- ncd |> filter(year == 2019, disease == "Cardiovascular diseases")
+africa |>
+  left_join(cvd19, by = "code") |>
+  ggplot() +
+  geom_sf(aes(fill = share), colour = "white", linewidth = 0.2) +
+  scale_fill_distiller(palette = "YlOrRd", direction = 1, na.value = "grey85") +
+  labs(title = "Cardiovascular disease share of NCD burden, 2019",
+       fill = "Share (%)") +
+  theme_void()
+```
+
+```{r q2-extremes}
+cvd_hi <- cvd19 |> slice_max(share, n = 3)
+cvd_lo <- cvd19 |> slice_min(share, n = 3)
+```
+
+The cardiovascular share ranges widely: highest in `r paste0(cvd_hi$country, " (", round(cvd_hi$share), "%)", collapse = ", ")`, and lowest in `r paste0(cvd_lo$country, " (", round(cvd_lo$share), "%)", collapse = ", ")`.
+
+## Q3. Kenya's NCD profile
+
+```{r q3}
+ke19 <- ncd |> filter(country == "Kenya", year == 2019) |> arrange(desc(share))
+
+ke19 |>
+  mutate(disease = fct_reorder(disease, share)) |>
+  ggplot(aes(share, disease)) +
+  geom_col(fill = "#2171b5") +
+  geom_text(aes(label = paste0(round(share, 1), "%")), hjust = -0.1, size = 3.5) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+  labs(title = "Kenya: NCD burden by disease group, 2019", x = "Share (%)", y = NULL)
+```
+
+```{r q3-trend}
+bind_rows(ncd |> filter(country == "Kenya"), benchmarks) |>
+  filter(disease %in% c("Cardiovascular diseases", "Neoplasms",
+                        "Diabetes and kidney diseases", "Mental disorders")) |>
+  ggplot(aes(year, share, colour = country)) +
+  geom_line(linewidth = 1) +
+  facet_wrap(~ disease, scales = "free_y") +
+  scale_colour_manual(values = c("#6baed6", "#d7301f", "#2171b5", "grey50")) +
+  labs(title = "Kenya compared with regional and global patterns",
+       x = NULL, y = "Share of NCD burden (%)", colour = NULL) +
+  theme(legend.position = "bottom")
+```
+
+In 2019 Kenya lost **`r comma(round(ke19$total_ncd[1]))`** DALYs to NCDs. The largest groups were `r paste0(ke19$disease[1:3], " (", round(ke19$share[1:3], 1), "%)", collapse = ", ")`.
+
+## Q4. Which disease groups grew fastest?
+
+```{r q4}
+growth <- ncd |>
+  filter(year %in% c(1990, 2019)) |>
+  group_by(country, disease) |>
+  summarise(change = 100 * (dalys[year == 2019] / dalys[year == 1990] - 1),
+            .groups = "drop")
+
+growth |>
+  mutate(disease = fct_reorder(disease, change, .fun = median)) |>
+  ggplot(aes(change, disease)) +
+  geom_vline(xintercept = 0, colour = "grey60") +
+  geom_boxplot(fill = "#fdae6b", outlier.alpha = 0.4) +
+  labs(title = "Change in DALYs per country, 1990 to 2019",
+       x = "Change (%)", y = NULL)
+```
+
+```{r q4-top}
+fast <- growth |> group_by(disease) |> summarise(median = median(change)) |>
+  arrange(desc(median))
+kable(fast |> mutate(median = round(median)),
+      col.names = c("Disease", "Median change per country (%)"))
+```
+
+## Relationships between disease shares
+
+```{r corr, fig.height=6.5}
+wide19 <- ncd |> filter(year == 2019) |>
+  select(country, disease, share) |>
+  pivot_wider(names_from = disease, values_from = share)
+
+cm <- cor(wide19[, -1])
+as.data.frame(as.table(cm)) |>
+  ggplot(aes(Var1, Var2, fill = Freq)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = round(Freq, 2)), size = 2.6) +
+  scale_fill_gradient2(low = "#2166ac", high = "#b2182b", limits = c(-1, 1)) +
+  labs(title = "Correlation between disease shares across countries, 2019",
+       x = NULL, y = NULL, fill = "r") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+Because shares add up to 100%, a larger share for one group forces smaller shares elsewhere, so negative correlations are partly built in.
+
+# Key findings
+
+- Africa's NCD burden grew by about **`r round(100*(t19/t90-1))`%** between 1990 and 2019, to **`r round(t19/1e6)` million DALYs**.
+- **`r fast$disease[1]`** grew fastest, with a median rise of **`r round(fast$median[1])`%** per country.
+- The NCD mix varies widely between countries; the cardiovascular share alone ranges from about `r round(min(cvd19$share))`% to `r round(max(cvd19$share))`%.
+- In Kenya, **`r ke19$disease[1]`** was the largest NCD group in 2019 at **`r round(ke19$share[1], 1)`%** of the NCD burden.
+
+# Limitations
+
+- **Modelled estimates:** GBD figures are produced by statistical models, which fill gaps where health records are incomplete. They carry uncertainty that this file does not include.
+- **No population data:** totals cannot be turned into rates per person, so growth partly reflects population growth and ageing.
+- **Ends in 2019:** later GBD rounds are not included.
+- **Broad groups:** each group combines many conditions; "Other non-communicable diseases" is especially mixed.
+
+# Session information
+
+```{r session}
+sessionInfo()
+```
