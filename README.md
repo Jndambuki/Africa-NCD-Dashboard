@@ -70,4 +70,4 @@ data/*.rds                          cleaned data used by the app
 
 ## Author
 
-Jane Ndinda Ndambuki | [ADD GITHUB PROFILE LINK]
+Jane Ndinda Ndambuki | "https://github.com/Jndambuki"
