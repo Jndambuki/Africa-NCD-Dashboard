@@ -61,7 +61,6 @@ shiny::runApp()                             # dashboard
 ```
 01_data_analysis.Rmd                data loading, cleaning and EDA
 01_data_analysis.html               rendered analysis report
-make_banner.R                       draws the About-tab illustration
 app.R                               Shiny dashboard
 www/ncd_banner.png                  About-tab illustration
 data/disease-burden-from-ncds.csv   raw data
