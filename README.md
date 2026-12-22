@@ -2,7 +2,7 @@
 
 An interactive R Shiny dashboard showing how the burden of non-communicable diseases (NCDs) has changed across 52 African countries from 1990 to 2019, measured in disability-adjusted life years (DALYs).
 
-**Live app:** [ADD CONNECT CLOUD LINK]
+**Live app:** https://01a29d9a-fea7-66a8-2165-f367637ae9a7.share.connect.posit.cloud
 **Analysis report:** `01_data_analysis.html`
 
 ## Key findings
