@@ -154,11 +154,6 @@ body <- dashboardBody(
                   "population growth and ageing. Somaliland and Western Sahara are not ",
                   "estimated separately.")
               )
-            ),
-            fluidRow(
-              valueBoxOutput("vb_total", width = 4),
-              valueBoxOutput("vb_change", width = 4),
-              valueBoxOutput("vb_top", width = 4)
             )
           ),
           tabPanel("Data", icon = icon("table"), DTOutput("data_table")),
@@ -252,7 +247,14 @@ ui <- dashboardPage(header, sidebar, body, skin = "blue",
 # ---- Server ----------------------------------------------------------------------
 server <- function(input, output, session) {
 
-
+  # ===== Dataset =====
+  output$data_table <- renderDT(
+    datatable(ncd_wide, rownames = FALSE,
+              options = list(pageLength = 10, scrollX = TRUE)) |>
+      formatRound(columns = diseases, digits = 0, mark = ",")
+  )
+  output$structure <- renderPrint(str(ncd_wide))
+  output$summary   <- renderPrint(summary(ncd_wide |> select(-Country, -Code)))
 
   # ===== Visualization =====
   sel <- reactive(ncd |> filter(disease == input$disease, year == input$year))

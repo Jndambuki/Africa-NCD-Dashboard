@@ -1,7 +1,7 @@
 ---
 title: "Burden of Non-Communicable Diseases in Africa, 1990-2019"
 author: "Jane Ndinda Ndambuki"
-date: "`r format(Sys.Date(), '%18 %04 %2025')`"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
 output:
   pdf_document:
     toc: true

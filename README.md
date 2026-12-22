@@ -2,7 +2,7 @@
 
 An interactive R Shiny dashboard showing how the burden of non-communicable diseases (NCDs) has changed across 52 African countries from 1990 to 2019, measured in disability-adjusted life years (DALYs).
 
-**Live app:** [ADD SHINYAPPS.IO LINK]
+**Live app:** [ADD CONNECT CLOUD LINK]
 **Analysis report:** `01_data_analysis.html`
 
 ## Key findings
@@ -29,19 +29,16 @@ The sidebar inputs change with the open tab (disease group, year, countries, or 
 ## Workflow
 
 1. `01_data_analysis.Rmd` loads the raw CSV, checks data quality, cleans and reshapes the data, runs the exploratory analysis, and saves the cleaned files to `data/`.
-2. `make_banner.R` draws the illustration on the About tab from the cleaned data (`www/ncd_banner.png`).
-3. `app.R` reads the cleaned files and runs the dashboard.
+2. `app.R` reads the cleaned files and runs the dashboard.
 
 ## Run it yourself
 
 ```r
 install.packages(c("shiny", "shinydashboard", "shinycssloaders", "sf", "dplyr", "tidyr",
                    "ggplot2", "plotly", "DT", "rnaturalearthdata",
-                   "rmarkdown", "knitr", "scales", "forcats",
-                   "fontawesome", "rsvg", "png", "ragg"))
+                   "rmarkdown", "knitr", "scales", "forcats"))
 
 rmarkdown::render("01_data_analysis.Rmd")   # analysis + cleaned data
-source("make_banner.R")                     # About-tab illustration (optional)
 shiny::runApp()                             # dashboard
 ```
 
@@ -62,11 +59,11 @@ shiny::runApp()                             # dashboard
 01_data_analysis.Rmd                data loading, cleaning and EDA
 01_data_analysis.html               rendered analysis report
 app.R                               Shiny dashboard
-www/ncd_banner.png                  About-tab illustration
+www/ncd.png                         About-tab image
 data/disease-burden-from-ncds.csv   raw data
 data/*.rds                          cleaned data used by the app
 ```
 
 ## Author
 
-Jane Ndinda Ndambuki | "https://github.com/Jndambuki"
+Jane Ndinda Ndambuki | [LinkedIn](https://www.linkedin.com/in/jane-ndambuki) | [GitHub](https://github.com/Jndambuki)
